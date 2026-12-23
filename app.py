@@ -55,12 +55,22 @@ elif page == "New job":
     st.subheader("Data preparation")
     dedup = st.checkbox("Remove duplicates", value=True)
     missing = st.selectbox("Missing values", ["none", "drop", "fill"])
-    filt = st.text_input("Filter (SQL condition)", "fare_amount > 0" if "fare_amount" in cols else "")
+    filt = st.text_input("Filter (SQL condition)", "fare_amount > 0 AND payment_type IN (1, 2)" if "fare_amount" in cols else "")
 
     st.subheader("Analytics tasks")
     tasks, params = [], {}
 
-    if st.checkbox("Linear regression (supervised)", value=True):
+    if st.checkbox("Classification - logistic regression (supervised)", value=True):
+        tasks.append("classification")
+        # good default for each of our datasets
+        label = "payment_type" if "payment_type" in cols else ("y" if "y" in cols else cols[-1])
+        params["classification"] = {
+            "label": st.selectbox("Label (class column)", cols, index=default(cols, label)),
+            "features": st.multiselect("Classification features", nums,
+                                       [c for c in ["trip_distance", "fare_amount", "passenger_count", "PULocationID",
+                                                    "age", "balance", "duration", "campaign"] if c in nums])}
+
+    if st.checkbox("Linear regression (supervised)", value="fare_amount" in nums):
         tasks.append("regression")
         params["regression"] = {
             "target": st.selectbox("Target", nums, index=default(nums, "fare_amount")),
@@ -69,20 +79,25 @@ elif page == "New job":
     if st.checkbox("K-Means clustering (unsupervised)", value=True):
         tasks.append("kmeans")
         params["kmeans"] = {
-            "features": st.multiselect("Clustering features", nums, [c for c in ["trip_distance", "fare_amount", "tip_amount"] if c in nums]),
+            "features": st.multiselect("Clustering features", nums, [c for c in ["trip_distance", "fare_amount", "tip_amount",
+                                                                               "age", "balance", "duration"] if c in nums]),
             "k": st.slider("k", 2, 10, 4)}
 
     if st.checkbox("FP-Growth association rules", value=True):
         tasks.append("fpgrowth")
         params["fpgrowth"] = {
-            "columns": st.multiselect("Item columns", cols, [c for c in ["payment_type", "RatecodeID", "PULocationID", "DOLocationID"] if c in cols]),
+            "columns": st.multiselect("Item columns", cols, [c for c in ["payment_type", "RatecodeID", "PULocationID", "DOLocationID",
+                                                                           "job", "marital", "education", "housing", "loan", "y"] if c in cols]),
             "min_support": st.number_input("Min support", 0.001, 1.0, 0.02, format="%.3f"),
             "min_confidence": st.number_input("Min confidence", 0.01, 1.0, 0.2)}
 
-    if st.checkbox("Time-based aggregation", value=True):
+    times = [c for c in cols if "date" in c.lower() or "time" in c.lower()]
+    if not times:
+        st.caption("Time-based aggregation is not possible: this dataset has no date/time column.")
+    elif st.checkbox("Time-based aggregation", value=True):
         tasks.append("time_agg")
         params["time_agg"] = {
-            "time_column": st.selectbox("Time column", cols, index=default(cols, "tpep_pickup_datetime")),
+            "time_column": st.selectbox("Time column", times, index=default(times, "tpep_pickup_datetime")),
             "value_column": st.selectbox("Value column", nums, index=default(nums, "fare_amount")),
             "granularity": st.selectbox("Group by", ["day", "hour", "month"])}
 
@@ -104,6 +119,7 @@ elif page == "Job history":
         s = db.job_status(m["job_id"])
         rows.append({"job": m["job_id"], "name": m["name"], "status": s["status"],
                      "submitted": m["submitted"], "start": s["start"], "end": s["end"],
+                     "duration": s["duration"],
                      "tasks": ", ".join(m["tasks"]), "error": s["error"], "dataproc job": s["link"]})
     if rows:
         st.dataframe(pd.DataFrame(rows), width="stretch",
@@ -139,6 +155,18 @@ elif page == "Results":
     st.dataframe(pd.DataFrame(p["column_stats"]), width="stretch")
 
     t = res["tasks"]
+    if "classification" in t:
+        r = t["classification"]
+        st.subheader("Classification (logistic regression): predict " + r["label"])
+        st.caption(f"Settings: {res['params']['classification']}")
+        line = f"Accuracy = **{r['accuracy']:.3f}** | F1 = **{r['f1']:.3f}**"
+        if r["auc"] is not None:
+            line += f" | AUC = **{r['auc']:.3f}**"
+        st.write(line + f" | train rows: {r['train_rows']:,} | test rows: {r['test_rows']:,}")
+        st.write("Confusion matrix (rows = real class, columns = predicted class)")
+        cm = pd.DataFrame(r["confusion"]).pivot_table(index="real", columns="predicted", values="count", fill_value=0)
+        st.dataframe(cm)
+
     if "regression" in t:
         r = t["regression"]
         st.subheader("Linear regression: predict " + r["target"])

@@ -13,7 +13,7 @@ follows its status and sees / downloads the results.
 
 - `app.py` - web interface (Streamlit), runs on Cloud Run / واجهة الموقع
 - `backend.py` - Cloud Storage (files) and Dataproc (submit job, job status) / الاتصال بالتخزين وتشغيل الـ jobs
-- `spark_job.py` - the PySpark job: data profile, data preparation, linear regression, K-Means, FP-Growth, time aggregation / تحليلات Spark
+- `spark_job.py` - the PySpark job: data profile, data preparation, classification (logistic regression), linear regression, K-Means, FP-Growth, time aggregation / تحليلات Spark
 - `load_taxi_data.py` - prepares the big NYC taxi dataset (run once) / تجهيز بيانات التكسي (مرة وحدة)
 - `benchmark.py` - performance test with 1, 2, 4, 8 workers (speedup + efficiency) / اختبار الأداء
 - `Dockerfile`, `requirements.txt` - to deploy the app / لرفع الموقع
@@ -90,6 +90,10 @@ for M in 2023-01 2023-02 2023-03; do
 done
 gcloud dataproc jobs submit pyspark load_taxi_data.py --cluster=spark-cluster --region=$REGION -- $BUCKET
 ```
+
+**5b. Second dataset (UCI Bank Marketing)** - download https://archive.ics.uci.edu/dataset/222/bank+marketing , unzip it, then unzip `bank.zip` and upload `bank-full.csv` from the Datasets page of the app (the file uses `;`, the app finds it automatically).
+
+الداتاسيت الثانية: نزّل ملف bank-full.csv من UCI وارفعه من صفحة Datasets بالموقع.
 
 **6. Deploy the web app / رفع الموقع**
 

@@ -69,7 +69,8 @@ def dataset_preview(name, fmt):
     path = "datasets/" + name
     if fmt == "csv":
         # only read the first 2 MB, enough for a preview
-        return pd.read_csv(io.BytesIO(read_bytes(path, 2000000)), nrows=500)
+        # sep=None lets pandas find the separator (, or ;)
+        return pd.read_csv(io.BytesIO(read_bytes(path, 2000000)), nrows=500, sep=None, engine="python")
     if fmt == "json":
         return pd.read_json(io.BytesIO(read_bytes(path, 2000000)), lines=True, nrows=500)
     # parquet: a single file or the first file of a folder
@@ -138,8 +139,16 @@ def job_status(job_id):
         else:
             error = job.status.details
 
+    # how long the job took (or is taking now)
+    duration = ""
+    if start != "":
+        t1 = datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
+        t2 = datetime.strptime(end, "%Y-%m-%d %H:%M:%S") if end != "" else datetime.utcnow()
+        seconds = int((t2 - t1).total_seconds())
+        duration = f"{seconds // 60} min {seconds % 60} sec"
+
     link = f"https://console.cloud.google.com/dataproc/jobs/{job_id}?region={REGION}&project={PROJECT_ID}"
-    return {"status": status, "start": start, "end": end, "error": error, "link": link}
+    return {"status": status, "start": start, "end": end, "duration": duration, "error": error, "link": link}
 
 
 def list_jobs():

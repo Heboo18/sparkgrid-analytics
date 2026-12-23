@@ -9,10 +9,12 @@ from datetime import datetime
 import pandas as pd
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
-from pyspark.ml.feature import VectorAssembler, StandardScaler
+from pyspark.ml.feature import VectorAssembler, StandardScaler, StringIndexer
 from pyspark.ml.regression import LinearRegression
+from pyspark.ml.classification import LogisticRegression
 from pyspark.ml.clustering import KMeans
 from pyspark.ml.evaluation import RegressionEvaluator, ClusteringEvaluator
+from pyspark.ml.evaluation import MulticlassClassificationEvaluator, BinaryClassificationEvaluator
 from pyspark.ml.fpm import FPGrowth
 
 
@@ -39,7 +41,10 @@ def get_size_mb(spark, path):
 
 def read_data(spark, path, file_format):
     if file_format == "csv":
-        return spark.read.csv(path, header=True, inferSchema=True)
+        # some files (like the UCI bank dataset) use ; instead of ,
+        first_line = spark.read.text(path).first()[0]
+        sep = ";" if first_line.count(";") > first_line.count(",") else ","
+        return spark.read.csv(path, header=True, inferSchema=True, sep=sep)
     elif file_format == "json":
         return spark.read.json(path)
     else:
@@ -133,6 +138,44 @@ def regression(df, p, out):
         coefficients[features[i]] = model.coefficients[i]
 
     return {"target": target, "rmse": rmse, "r2": r2, "coefficients": coefficients}
+
+
+# ---------------- task: classification (supervised) ----------------
+
+def classification(df, p, out):
+    label = p["label"]
+    features = p["features"]
+
+    data = df.select(features + [label]).dropna()
+    # the label can be text (like "yes"/"no") so change it to numbers 0, 1, 2...
+    indexer = StringIndexer(inputCol=label, outputCol="label_index").fit(data)
+    data = indexer.transform(data)
+    data = VectorAssembler(inputCols=features, outputCol="features").transform(data)
+    train, test = data.randomSplit([0.8, 0.2], seed=42)
+
+    lr = LogisticRegression(featuresCol="features", labelCol="label_index", maxIter=20)
+    model = lr.fit(train)
+    predictions = model.transform(test)
+
+    evaluator = MulticlassClassificationEvaluator(labelCol="label_index", predictionCol="prediction")
+    accuracy = evaluator.evaluate(predictions, {evaluator.metricName: "accuracy"})
+    f1 = evaluator.evaluate(predictions, {evaluator.metricName: "f1"})
+    auc = None
+    if len(indexer.labels) == 2:
+        auc = BinaryClassificationEvaluator(labelCol="label_index").evaluate(predictions)
+
+    # confusion matrix: real class vs predicted class
+    labels = indexer.labels
+    matrix = predictions.groupBy("label_index", "prediction").count().collect()
+    confusion = []
+    for row in matrix:
+        confusion.append({"real": labels[int(row["label_index"])],
+                          "predicted": labels[int(row["prediction"])],
+                          "count": row["count"]})
+
+    save_csv(predictions.select(features + [label, "prediction"]).limit(1000), out + "/classification")
+    return {"label": label, "classes": labels, "accuracy": accuracy, "f1": f1, "auc": auc,
+            "train_rows": train.count(), "test_rows": test.count(), "confusion": confusion}
 
 
 # ---------------- task 2: k-means (unsupervised) ----------------
@@ -230,7 +273,9 @@ try:
     for task in config["tasks"]:
         t = time.time()
         params = config["params"][task]
-        if task == "regression":
+        if task == "classification":
+            results["tasks"][task] = classification(df, params, out)
+        elif task == "regression":
             results["tasks"][task] = regression(df, params, out)
         elif task == "kmeans":
             results["tasks"][task] = kmeans(df, params, out)
