@@ -1,0 +1,6 @@
+streamlit
+pandas
+pyarrow
+matplotlib
+google-cloud-storage
+google-cloud-dataproc
