@@ -156,11 +156,8 @@ elif page == "Results":
     if "fpgrowth" in t:
         st.subheader("FP-Growth association rules")
         st.caption(f"Settings: {res['params']['fpgrowth']}")
-        rules = pd.DataFrame(t["fpgrowth"]["rules"])
-        if len(rules):
-            rules["antecedent"] = rules["antecedent"].apply(", ".join)
-            rules["consequent"] = rules["consequent"].apply(", ".join)
-        st.dataframe(rules, width="stretch")
+        # the spark job already saved the items as text like "PULocationID=132, RatecodeID=2.0"
+        st.dataframe(pd.DataFrame(t["fpgrowth"]["rules"]), width="stretch")
 
     if "time_agg" in t:
         r = t["time_agg"]
