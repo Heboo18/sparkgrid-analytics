@@ -1,4 +1,4 @@
-# Streamlit web app (runs on Google Cloud Run)
+# Streamlit web app 
 
 import pandas as pd
 import streamlit as st
@@ -13,7 +13,8 @@ def default(options, name):
     return options.index(name) if name in options else 0
 
 
-# ---------------- upload + dataset info ----------------
+# upload + dataset info 
+
 if page == "Datasets":
     st.header("Datasets")
     up = st.file_uploader("Upload a CSV, JSON or Parquet file", type=["csv", "json", "parquet"])
@@ -37,7 +38,8 @@ if page == "Datasets":
             st.error(f"This file is not a valid {fmt} file: {e}")
 
 
-# ---------------- choose operations and submit ----------------
+# choose operations and submit 
+
 elif page == "New job":
     st.header("New Spark job")
     datasets = db.list_datasets()
@@ -62,7 +64,7 @@ elif page == "New job":
 
     if st.checkbox("Classification - logistic regression (supervised)", value=True):
         tasks.append("classification")
-        # good default for each of our datasets
+        
         label = "payment_type" if "payment_type" in cols else ("y" if "y" in cols else cols[-1])
         params["classification"] = {
             "label": st.selectbox("Label (class column)", cols, index=default(cols, label)),
@@ -110,7 +112,7 @@ elif page == "New job":
         st.success(f"Job {meta['job_id']} submitted. Go to Job history to follow it.")
 
 
-# ---------------- status + history ----------------
+# status + history 
 elif page == "Job history":
     st.header("Job history")
     st.button("Refresh")
@@ -128,7 +130,7 @@ elif page == "Job history":
         st.info("No jobs yet")
 
 
-# ---------------- results + download ----------------
+# results + download 
 elif page == "Results":
     st.header("Results")
     jobs = db.list_jobs()
@@ -184,7 +186,6 @@ elif page == "Results":
     if "fpgrowth" in t:
         st.subheader("FP-Growth association rules")
         st.caption(f"Settings: {res['params']['fpgrowth']}")
-        # the spark job already saved the items as text like "PULocationID=132, RatecodeID=2.0"
         st.dataframe(pd.DataFrame(t["fpgrowth"]["rules"]), width="stretch")
 
     if "time_agg" in t:
