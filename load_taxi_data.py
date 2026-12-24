@@ -1,8 +1,4 @@
 # run once on the Dataproc cluster to prepare the big dataset.
-# the monthly NYC taxi files are first copied to gs://<bucket>/raw/ (see README),
-# they have small type differences so we cast them to the same types and join them.
-#
-#   gcloud dataproc jobs submit pyspark load_taxi_data.py --cluster=spark-cluster --region=us-central1 -- <bucket>
 
 import sys
 from pyspark.sql import SparkSession
