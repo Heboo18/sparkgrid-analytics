@@ -59,10 +59,10 @@ def make_report():
     rows = []
     for task in runs["task"].unique():
         task_runs = runs[runs["task"] == task]
-        base = task_runs[task_runs["workers"] == 1]["time_s"].median()   # 1 worker = baseline
+        base = task_runs[task_runs["workers"] == 1]["time_s"].mean()   # 1 worker = baseline (average of 3 runs)
         for n in WORKERS:
             times = task_runs[task_runs["workers"] == n]["time_s"]
-            speedup = base / times.median()
+            speedup = base / times.mean()
             rows.append({"task": task, "workers": n,
                          "mean_time_s": round(times.mean(), 2),
                          "median_time_s": round(times.median(), 2),
@@ -75,10 +75,10 @@ def make_report():
     fig, ax = plt.subplots(1, 2, figsize=(11, 4))
     for task in table["task"].unique():
         part = table[table["task"] == task]
-        ax[0].plot(part["workers"], part["median_time_s"], marker="o", label=task)
+        ax[0].plot(part["workers"], part["mean_time_s"], marker="o", label=task)
         ax[1].plot(part["workers"], part["speedup"], marker="o", label=task)
     ax[1].plot(WORKERS, WORKERS, "k--", label="ideal")
-    ax[0].set(title="Execution time", xlabel="workers", ylabel="seconds")
+    ax[0].set(title="Execution time (average of 3 runs)", xlabel="workers", ylabel="seconds")
     ax[1].set(title="Speedup", xlabel="workers", ylabel="speedup")
     ax[0].legend()
     ax[1].legend()
