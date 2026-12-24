@@ -1,5 +1,5 @@
-# Spark job that runs on the Dataproc cluster (Google Cloud)
-# steps: read data from Cloud Storage -> profile -> preparation -> analytics tasks -> save results
+# Spark job that runs on the Dataproc cluster 
+
 
 import sys
 import json
@@ -19,7 +19,6 @@ from pyspark.ml.fpm import FPGrowth
 
 
 def save_json(spark, path, data):
-    # write a small json file to cloud storage (gs://...) using the hadoop file system
     hadoop_path = spark._jvm.org.apache.hadoop.fs.Path(path)
     fs = hadoop_path.getFileSystem(spark._jsc.hadoopConfiguration())
     f = fs.create(hadoop_path, True)
@@ -32,7 +31,6 @@ def save_csv(df, path):
 
 
 def get_size_mb(spark, path):
-    # size of a file or a folder in cloud storage
     hadoop_path = spark._jvm.org.apache.hadoop.fs.Path(path)
     fs = hadoop_path.getFileSystem(spark._jsc.hadoopConfiguration())
     size = fs.getContentSummary(hadoop_path).getLength()
@@ -41,7 +39,6 @@ def get_size_mb(spark, path):
 
 def read_data(spark, path, file_format):
     if file_format == "csv":
-        # some files (like the UCI bank dataset) use ; instead of ,
         first_line = spark.read.text(path).first()[0]
         sep = ";" if first_line.count(";") > first_line.count(",") else ","
         return spark.read.csv(path, header=True, inferSchema=True, sep=sep)
@@ -51,19 +48,13 @@ def read_data(spark, path, file_format):
         return spark.read.parquet(path)
 
 
-# ---------------- data profile ----------------
+#  data profile 
 
 def profile(spark, df, path, save_path):
     rows = df.count()
     number_cols = [c for c, t in df.dtypes if t in ["int", "bigint", "double", "float"]]
-
-    # missing values in each column
     missing = df.select([F.count(F.when(F.col(c).isNull(), c)).alias(c) for c in df.columns]).collect()[0]
-
-    # distinct values in each column (approx because exact is slow on big data)
     distinct = df.select([F.approx_count_distinct(c).alias(c) for c in df.columns]).collect()[0]
-
-    # min, max, mean, median (50%) of the numeric columns
     summary = df.select(number_cols).summary("min", "max", "mean", "50%").toPandas()
     summary = summary.set_index("summary")
 
@@ -78,7 +69,6 @@ def profile(spark, df, path, save_path):
     table["mean"] = [summary[c]["mean"] if c in number_cols else "" for c in df.columns]
     table["median"] = [summary[c]["50%"] if c in number_cols else "" for c in df.columns]
 
-    # save the table to cloud storage as csv
     save_csv(spark.createDataFrame(table.astype(str)), save_path)
 
     return {"rows": rows,
@@ -87,7 +77,7 @@ def profile(spark, df, path, save_path):
             "column_stats": table.to_dict("records")}
 
 
-# ---------------- data preparation ----------------
+#  data preparation 
 
 def prepare(df, prep):
     steps = []
@@ -112,7 +102,7 @@ def prepare(df, prep):
     return df, steps
 
 
-# ---------------- task 1: linear regression (supervised) ----------------
+#  task 1: linear regression
 
 def regression(df, p, out):
     target = p["target"]
@@ -140,14 +130,13 @@ def regression(df, p, out):
     return {"target": target, "rmse": rmse, "r2": r2, "coefficients": coefficients}
 
 
-# ---------------- task: classification (supervised) ----------------
+#  task: classification
 
 def classification(df, p, out):
     label = p["label"]
     features = p["features"]
 
     data = df.select(features + [label]).dropna()
-    # the label can be text (like "yes"/"no") so change it to numbers 0, 1, 2...
     indexer = StringIndexer(inputCol=label, outputCol="label_index").fit(data)
     data = indexer.transform(data)
     data = VectorAssembler(inputCols=features, outputCol="features").transform(data)
@@ -164,7 +153,7 @@ def classification(df, p, out):
     if len(indexer.labels) == 2:
         auc = BinaryClassificationEvaluator(labelCol="label_index").evaluate(predictions)
 
-    # confusion matrix: real class vs predicted class
+   
     labels = indexer.labels
     matrix = predictions.groupBy("label_index", "prediction").count().collect()
     confusion = []
@@ -178,7 +167,7 @@ def classification(df, p, out):
             "train_rows": train.count(), "test_rows": test.count(), "confusion": confusion}
 
 
-# ---------------- task 2: k-means (unsupervised) ----------------
+#  task 2: k-means 
 
 def kmeans(df, p, out):
     features = p["features"]
@@ -186,14 +175,12 @@ def kmeans(df, p, out):
 
     data = df.select(features).dropna()
     data = VectorAssembler(inputCols=features, outputCol="raw_features").transform(data)
-    # scaling so big columns don't control the distance
     data = StandardScaler(inputCol="raw_features", outputCol="features").fit(data).transform(data)
 
     model = KMeans(k=k, seed=42).fit(data)
     predictions = model.transform(data)
     silhouette = ClusteringEvaluator().evaluate(predictions)
-
-    # size and average of each cluster
+    
     averages = [F.round(F.avg(c), 2).alias("avg_" + c) for c in features]
     clusters = predictions.groupBy("prediction").agg(F.count("*").alias("size"), *averages)
     clusters = clusters.orderBy("prediction")
@@ -202,20 +189,17 @@ def kmeans(df, p, out):
     return {"k": k, "silhouette": silhouette, "clusters": [row.asDict() for row in clusters.collect()]}
 
 
-# ---------------- task 3: fp-growth association rules ----------------
+#   task 3: fp-growth association rules 
 
 def fpgrowth(df, p, out):
     columns = p["columns"]
 
-    # every row becomes a list of items like ["payment_type=1", "PULocationID=161"]
     items = [F.concat(F.lit(c + "="), F.col(c).cast("string")) for c in columns]
     data = df.select(columns).dropna().withColumn("items", F.array(items))
 
     fp = FPGrowth(itemsCol="items", minSupport=p["min_support"], minConfidence=p["min_confidence"])
     model = fp.fit(data)
     rules = model.associationRules.orderBy(F.desc("lift")).limit(20)
-
-    # csv can't save lists so turn them into text
     rules = rules.withColumn("antecedent", F.concat_ws(", ", "antecedent"))
     rules = rules.withColumn("consequent", F.concat_ws(", ", "consequent"))
 
@@ -223,7 +207,7 @@ def fpgrowth(df, p, out):
     return {"rules": [row.asDict() for row in rules.collect()]}
 
 
-# ---------------- task 4: time-based aggregation ----------------
+#   task 4: time-based aggregation 
 
 def time_agg(df, p, out):
     time_col = p["time_column"]
@@ -240,9 +224,8 @@ def time_agg(df, p, out):
             "series": [row.asDict() for row in result.limit(1000).collect()]}
 
 
-# ---------------- main ----------------
+#   main 
 
-# arguments: input path, format, output folder, config (json text)
 input_path = sys.argv[1]
 file_format = sys.argv[2]
 out = sys.argv[3]
@@ -262,12 +245,10 @@ try:
     df, results["prep_steps"] = prepare(df, config["prep"])
 
     if config["profile"]:
-        # save prepared data and make a summary of it
         df.write.mode("overwrite").parquet(out + "/prepared_data")
         df = spark.read.parquet(out + "/prepared_data")
         results["prepared_profile"] = profile(spark, df, out + "/prepared_data", out + "/prepared_profile")
 
-    # keep the prepared data in memory because all tasks use it
     df = df.cache()
 
     for task in config["tasks"]:
