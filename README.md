@@ -20,12 +20,9 @@ follows its status and sees / downloads the results.
 
 ## Architecture / بنية النظام
 
-```
-User (browser) -> Cloud Run (app.py) --submit job--> Dataproc cluster (spark_job.py)
-                        |                                   |
-                        +------> Cloud Storage bucket <-----+
-                                 datasets/  jobs/<job_id>/  code/
-```
+
+<img width="1192" height="630" alt="arch" src="https://github.com/user-attachments/assets/384e111b-438e-4663-a785-201133515150" />
+
 
 - Uploaded files are saved in `datasets/` in the bucket.
 - The app submits `spark_job.py` to the Dataproc cluster. The job reads the data from the bucket.
